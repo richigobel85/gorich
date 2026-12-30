@@ -262,7 +262,7 @@ function defaultState() {
     autoNearbySync: false, // false agar indikator "Menunggu sinkronisasi" bisa langsung diuji
     lastSyncAt: lastSync,
     roomCode: 'GR-' + Math.random().toString(36).slice(2, 8).toUpperCase(),
-    names: ['Raka', 'Dini'],
+    names: ['Ayah', 'Ibu'],
     wallets: ['Tunai', 'Bank', 'E-Wallet'],
     budget: 5500000,
     budgetScope: 'all',
@@ -275,8 +275,8 @@ function defaultState() {
       { id: 'ag2', text: 'Belanja rumah tangga di atas Rp500.000 disimulasikan dulu di Chat', done: false }
     ],
     recurring: [
-      { id: 'rec1', p: 0, t: 1, n: 6500000, d: 'Gaji bulanan Raka', cat: 'Gaji', scope: 'bersama', wallet: 'Bank', day: 25 },
-      { id: 'rec2', p: 1, t: 1, n: 5500000, d: 'Gaji bulanan Dini', cat: 'Gaji', scope: 'bersama', wallet: 'Bank', day: 25 },
+      { id: 'rec1', p: 0, t: 1, n: 6500000, d: 'Gaji bulanan Ayah', cat: 'Gaji', scope: 'bersama', wallet: 'Bank', day: 25 },
+      { id: 'rec2', p: 1, t: 1, n: 5500000, d: 'Gaji bulanan Ibu', cat: 'Gaji', scope: 'bersama', wallet: 'Bank', day: 25 },
       { id: 'rec3', p: 1, t: -1, n: 650000, d: 'Listrik & internet rumah', cat: 'Tagihan', scope: 'bersama', wallet: 'E-Wallet', day: 5 },
       { id: 'rec4', p: 0, t: -1, n: 1200000, d: 'Cicilan rumah / kos', cat: 'Tagihan', scope: 'bersama', wallet: 'Bank', day: 10 }
     ],
@@ -290,8 +290,8 @@ function defaultState() {
       { id: uid(), p: 0, t: -1, n: 450000, d: 'Makan & kopi bulan lalu', date: prev3, ts: lastSync - 820000, cat: 'Makan & Minum', scope: 'bersama', wallet: 'Tunai', synced: true },
       { id: uid(), p: 0, t: 2, n: 1500000, d: 'Nabung dana darurat', date: prev3, ts: lastSync - 810000, cat: 'Tabungan', scope: 'bersama', wallet: 'Bank', goalId: 'g2', synced: true },
       // Bulan ini
-      { id: uid(), p: 0, t: 1, n: 6500000, d: 'Gaji bulanan Raka', date: d3, ts: lastSync - 500000, cat: 'Gaji', scope: 'bersama', wallet: 'Bank', recId: 'rec1', synced: true },
-      { id: uid(), p: 1, t: 1, n: 5500000, d: 'Gaji bulanan Dini', date: d3, ts: lastSync - 490000, cat: 'Gaji', scope: 'bersama', wallet: 'E-Wallet', recId: 'rec2', synced: true },
+      { id: uid(), p: 0, t: 1, n: 6500000, d: 'Gaji bulanan Ayah', date: d3, ts: lastSync - 500000, cat: 'Gaji', scope: 'bersama', wallet: 'Bank', recId: 'rec1', synced: true },
+      { id: uid(), p: 1, t: 1, n: 5500000, d: 'Gaji bulanan Ibu', date: d3, ts: lastSync - 490000, cat: 'Gaji', scope: 'bersama', wallet: 'E-Wallet', recId: 'rec2', synced: true },
       { id: uid(), p: 0, t: 1, n: 800000, d: 'Kas tunai rumah', date: d3, ts: lastSync - 480000, cat: 'Lainnya', scope: 'bersama', wallet: 'Tunai', synced: true },
       { id: uid(), p: 0, t: -1, n: 1200000, d: 'Cicilan rumah / kos', date: d2, ts: lastSync - 400000, cat: 'Tagihan', scope: 'bersama', wallet: 'Bank', recId: 'rec4', synced: true },
       { id: uid(), p: 1, t: -1, n: 1650000, d: 'Belanja bulanan & pasar', date: y, ts: lastSync - 300000, cat: 'Belanja', scope: 'bersama', wallet: 'E-Wallet', synced: true },
@@ -331,6 +331,11 @@ function normalizeState(raw) {
   }
   const s = { ...base, ...raw, version: 3 };
   if (!Array.isArray(s.names) || s.names.length !== 2) s.names = base.names;
+  if (s.names[0] === 'Raka' && s.names[1] === 'Dini') {
+    s.names = ['Ayah', 'Ibu'];
+    if (Array.isArray(s.recurring)) s.recurring.forEach(r => { if (r.d === 'Gaji bulanan Raka') r.d = 'Gaji bulanan Ayah'; if (r.d === 'Gaji bulanan Dini') r.d = 'Gaji bulanan Ibu'; });
+    if (Array.isArray(s.rows)) s.rows.forEach(r => { if (r.d === 'Gaji bulanan Raka') r.d = 'Gaji bulanan Ayah'; if (r.d === 'Gaji bulanan Dini') r.d = 'Gaji bulanan Ibu'; });
+  }
   if (!Array.isArray(s.wallets) || !s.wallets.length) s.wallets = base.wallets;
   if (!Array.isArray(s.goals) || !s.goals.length) s.goals = base.goals;
   if (!Array.isArray(s.agreements)) s.agreements = base.agreements;
