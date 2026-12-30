@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#063f36"/>
+      <stop offset="100%" stop-color="#0a8f68"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde49e"/>
+      <stop offset="100%" stop-color="#e5b34c"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="460" cy="480" r="190" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="10"/>
+  <circle cx="460" cy="480" r="145" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="8"/>
+  <!-- Stylized wallet / couple rings motif -->
+  <rect x="108" y="148" width="296" height="216" rx="42" fill="#ffffff" fill-opacity="0.13" stroke="#ffffff" stroke-opacity="0.28" stroke-width="6"/>
+  <path d="M108 214h296" stroke="#ffffff" stroke-opacity="0.22" stroke-width="6"/>
+  <!-- Gold coin clasp -->
+  <circle cx="348" cy="264" r="34" fill="url(#gold)"/>
+  <circle cx="348" cy="264" r="14" fill="#063f36"/>
+  <!-- Bold GR typography -->
+  <text x="142" y="294" fill="#ffffff" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="112" font-weight="800" letter-spacing="-6">GR</text>
+  <!-- Subtle subtitle pill -->
+  <rect x="166" y="388" width="180" height="34" rx="17" fill="#f6d387" fill-opacity="0.22"/>
+  <text x="256" y="411" text-anchor="middle" fill="#f6d387" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="20" font-weight="700" letter-spacing="3">GORICH</text>
+</svg>
