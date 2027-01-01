@@ -158,7 +158,24 @@ progress.warn{accent-color:#d48806}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 </head>
-<body>
+<body class="locked">
+<style>
+body.locked #writeError,body.locked main, body.locked #toast, body:not(.locked) #gate { display:none!important }
+#gate { max-width:400px; margin:12vh auto; padding:24px; line-height:1.55 }
+#gate input,#gate button { width:100%; margin-top:12px }
+#gate h2 { color:var(--brand2) }
+.code-box { overflow-wrap:anywhere; white-space:normal }
+#writeError {position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#851b2a;color:white;padding:12px}
+</style>
+<form id="gate" class="card">
+  <h2>GoRich</h2><b id="prompt">Buka penyimpanan lokal</b>
+  <p id="help">Simpan sandi dengan aman. Jika hilang, data lokal tidak dapat dipulihkan tanpa backup.</p>
+  <input type="password" required minlength="8" id="password" placeholder="PIN atau sandi minimal 8 karakter" aria-label="Sandi aplikasi">
+  <input type="password" id="repeat" placeholder="Ulangi sandi" aria-label="Ulangi sandi">
+  <button class="on" id="unlock">Buka</button>
+  <p id="failure" role="alert"></p>
+</form>
+<div hidden id="writeError" role="alert">Perubahan belum tersimpan. Jangan tutup halaman. Periksa ruang penyimpanan dan tab lain. <button onclick="save()">Coba lagi</button></div>
 <main>
   <header>
     <div class="brand">
@@ -167,7 +184,7 @@ progress.warn{accent-color:#d48806}
     </div>
     <div class="hdr-right">
       <button type="button" class="icon-btn" id="theme-btn" title="Ganti mode terang/gelap" aria-label="Ganti mode gelap" onclick="toggleDark()">🌙</button>
-      <div id="people"></div>
+      <button type="button" class="icon-btn" aria-label="Kunci aplikasi" onclick="lockApp()">🔒</button><div id="people"></div>
     </div>
   </header>
   <div id="sync-strip" role="button" tabindex="0" onclick="openSyncModal()" onkeydown="if(event.key==='Enter')openSyncModal()"></div>
@@ -184,7 +201,7 @@ progress.warn{accent-color:#d48806}
 const $ = s => document.querySelector(s);
 const sec = $('section'), dlg = $('#dlg'), cdlg = $('#cdlg'), toastEl = $('#toast');
 const KEY_V4 = 'gorich-v4', KEY_V3 = 'gorich-v3', KEY_V2 = 'gorich-v2', KEY_V1 = 'gorich-v1';
-const TAB_ID = Math.random().toString(36).slice(2, 10);
+
 
 const EXP_CATS = ['Makan & Minum', 'Belanja', 'Transport', 'Tagihan', 'Kesehatan', 'Hiburan', 'Lainnya'];
 const INC_CATS = ['Gaji', 'Bonus', 'Usaha/Freelance', 'Lainnya'];
@@ -244,14 +261,14 @@ function defaultState() {
   const t = today(), y = shiftDate(-1), d2 = shiftDate(-2), d3 = shiftDate(-4);
   const prevYm = stepMonth(t.slice(0, 7), -1);
   const lastSync = Date.now() - 2 * 3600 * 1000;
-  const rnd6 = 100000 + Math.floor(Math.random() * 900000);
-  const rnd4 = 1000 + Math.floor(Math.random() * 9000);
+  const rnd6 = 100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000;
+  const roomKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,'0')).join('').toUpperCase();
   return {
     version: 4,
     dark: false,
     deviceId: uid().slice(0, 8),
     roomId: 'GR-' + rnd6,
-    roomPin: String(rnd4),
+    roomPin: roomKey,
     names: ['Ayah', 'Ibu'],
     payday0: 25,
     payday1: 28,
@@ -339,7 +356,7 @@ function normalizeState(raw) {
 let state = defaultState();
 let localOk = true, who = 0, page = 0;
 let reportMonth = today().slice(0, 7), meetingMode = 'month';
-let bc = null, syncingNow = false, deferredInstall = null, swReady = false;
+let syncingNow = false, deferredInstall = null, swReady = false;
 let speechRec = null, listening = false;
 
 const isStandalone = () => Boolean(window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone);
@@ -372,41 +389,134 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   });
 }
 
-function loadState() {
+const VAULT = 'gorich-encrypted-v1';
+const legacyKeys = [KEY_V4,KEY_V3,KEY_V2,KEY_V1];
+let key, salt, revision, locked=true, pending=0, writes=Promise.resolve();
+let unsaved=null, hiddenAt=0, lockTimer;
+const gate = $('#gate');
+function prepareGate() {
   try {
-    for (const k of [KEY_V4, KEY_V3, KEY_V2, KEY_V1]) {
-      const raw = localStorage.getItem(k);
-      if (raw) {
-        state = normalizeState(JSON.parse(raw));
-        localStorage.setItem(KEY_V4, JSON.stringify(state));
-        applyTheme();
-        return;
-      }
-    }
-    state = defaultState();
-    localStorage.setItem(KEY_V4, JSON.stringify(state));
-    applyTheme();
-  } catch { localOk = false; }
-}
-
-function initSync() {
-  if (bc) { try { bc.close(); } catch {} }
-  if (typeof BroadcastChannel !== 'undefined') {
-    try {
-      bc = new BroadcastChannel('gorich-sync-' + state.roomId);
-      bc.onmessage = (e) => { if (e.data && e.data.sender !== TAB_ID) { loadState(); render(true); toast('Data tersinkron antar-tab'); } };
-    } catch {}
+    if (!crypto.subtle) throw Error();
+    const setup = localStorage.getItem(VAULT) === null;
+    $('#prompt').textContent = setup ? 'Buat sandi aplikasi untuk mengenkripsi data di perangkat ini' : 'Masukkan sandi aplikasi';
+    $('#repeat').hidden = $('#help').hidden = !setup;
+    $('#repeat').required = setup;
+    $('#unlock').textContent = setup ? 'Simpan dan buka' : 'Buka';
+  } catch {
+    $('#failure').textContent = 'Aktifkan penyimpanan browser dan buka melalui HTTPS.';
+    $('#unlock').disabled = true;
   }
 }
 
-window.addEventListener('storage', (e) => { if (e.key === KEY_V4) { loadState(); render(true); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadState(); render(true); } });
+async function seal(json, secret, saltBytes) {
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},secret,new TextEncoder().encode(json));
+  return JSON.stringify({salt:toB64(saltBytes),iv:toB64(iv),data:toB64(bytes)});
+}
+async function unseal(pkg,secret) {
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(pkg.iv)},secret,fromB64(pkg.data));
+  return new TextDecoder().decode(plain);
+}
+function exclusive(action) {
+  return navigator.locks ? navigator.locks.request(VAULT,action) : action();
+}
 
-const params = new URLSearchParams(location.search);
-loadState();
-if (params.get('as') === '1' || params.get('as') === '0') who = Number(params.get('as'));
-initSync();
+gate.onsubmit = async event => {
+  event.preventDefault();
+  $('#unlock').disabled=true;
+  $('#failure').textContent='';
+  try {
+    const password=$('#password').value;
+    const raw=localStorage.getItem(VAULT);
+    if ((raw===null) !== $('#repeat').required) throw Error();
+    if(raw===null && (password.trim().length<8 || password!==$('#repeat').value)) {
+      $('#failure').textContent='Gunakan minimal 8 karakter dan ulangi dengan sama.';
+      return;
+    }
+    const pkg=raw===null ? null : JSON.parse(raw);
+    const bytes=pkg ? fromB64(pkg.salt) : crypto.getRandomValues(new Uint8Array(16));
+    const secret=await deriveKey(password,bytes,600000);
+    const old=legacyKeys.map(k=>localStorage.getItem(k));
+    const source=old.find(x=>x!==null);
+    const plain=raw!==null ? await unseal(pkg,secret) : source;
+    if(unsaved && raw!==revision) throw Error();
+    const next=unsaved ? JSON.parse(await unseal(JSON.parse(unsaved),secret)) : plain===undefined ? defaultState() : normalizeState(JSON.parse(plain));
+    const value=raw ?? await seal(JSON.stringify(next),secret,bytes);
+    if(raw===null && await unseal(JSON.parse(value),secret)!==JSON.stringify(next)) throw Error();
+    await exclusive(async()=>{
+      if(localStorage.getItem(VAULT)!==raw || legacyKeys.some((k,i)=>localStorage.getItem(k)!==old[i])) throw Error();
+      if(raw===null) {
+        localStorage.setItem(VAULT,value);
+        if(localStorage.getItem(VAULT)!==value) throw Error();
+        for(const k of legacyKeys) localStorage.removeItem(k);
+      }
+      revision=value;
+      state=next; key=secret; salt=bytes; unsaved=null;
+    });
+    who=Number(new URLSearchParams(location.search).get('as')==='1');
+    locked=false;
+    render();
+    document.body.classList.remove('locked');
+  } catch {
+    locked=true;
+    $('#failure').textContent='Sandi salah atau data tidak dapat dibuka. Periksa penyimpanan dan coba lagi.';
+  } finally {
+    gate.reset();
+    $('#unlock').disabled=false;
+    prepareGate();
+  }
+};
 
+function persist() {
+  if(locked) return;
+  const json=JSON.stringify(state);
+  pending++;
+  writes=writes.then(async()=>{
+    const next=await seal(json,key,salt);
+    await exclusive(async()=>{
+      if(localStorage.getItem(VAULT)!==revision) throw Error();
+      localStorage.setItem(VAULT,next);
+      revision=next;
+    });
+    localOk=true;
+    $('#writeError').hidden=true;
+  }).catch(()=>{
+    localOk=false;
+    $('#writeError').hidden=false;
+  }).finally(()=>pending--);
+}
+
+async function lockApp() {
+  if(locked) return;
+  document.body.classList.add('locked');
+  dlg.close(); cdlg.close();
+  locked=true;
+  $('#unlock').disabled=true;
+  await writes;
+  if(localOk) { key=null; location.reload(); return; }
+  // Preserve pending edits in memory without leaving the app unlocked.
+  unsaved=await seal(JSON.stringify(state),key,salt);
+  $('#unlock').disabled=false;
+  key=null; state=defaultState();
+  $('#failure').textContent='Buka kembali untuk menyimpan perubahan yang tertunda.';
+  prepareGate();
+}
+window.addEventListener('beforeunload',e=>{
+  if(pending || !localOk){e.preventDefault();e.returnValue='';}
+});
+window.addEventListener('storage',e=>{
+  if(e.key!==VAULT)return;
+  if(locked) prepareGate();
+  else if(!pending && localOk) lockApp();
+});
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(lockTimer);
+  if(document.hidden){
+    hiddenAt=Date.now();
+    lockTimer=setTimeout(lockApp,60000);
+  } else if(hiddenAt && Date.now()-hiddenAt>=60000) lockApp();
+});
+window.addEventListener('pageshow',e=>{if(e.persisted)lockApp();});
 const pname = i => esc(state.names[i]);
 const typeLabel = t => t === 0 ? 'Transfer' : t === 1 ? 'Pemasukan' : t === 2 ? 'Tabungan' : t === 3 ? 'Tarik Tabungan' : 'Pengeluaran';
 const typeClass = t => t === -1 ? 'neg' : t === 1 ? 'pos' : t === 0 ? 'trf' : t === 2 ? 'sav' : 'wd';
@@ -666,11 +776,7 @@ function save(notifyText = '') {
     state.notifs.push({ id: uid(), to: 1 - who, from: who, text: notifyText, ts: Date.now(), read: false });
     if (state.notifs.length > 30) state.notifs = state.notifs.slice(-30);
   }
-  try {
-    localStorage.setItem(KEY_V4, JSON.stringify(state));
-    localOk = true;
-    if (bc) bc.postMessage({ type: 'sync', roomId: state.roomId, sender: TAB_ID });
-  } catch { localOk = false; toast('Penyimpanan penuh atau dibatasi browser'); }
+  persist();
   if (dlg.open) dlg.close();
   render(true);
 }
@@ -940,7 +1046,12 @@ function delFixed(id) {
 
 // ===== Cross-OS AES-256-GCM Sync (.gorichsync kompatibel Android APK <-> iPhone PWA!) =====
 const PBKDF2_ITER = 60000;
-const toB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+function toB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  for (let i=0; i<bytes.length; i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(binary);
+}
 const fromB64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
 
 async function deriveKey(password, salt, iterations = PBKDF2_ITER) {
@@ -1074,20 +1185,20 @@ function openJoinRoomModal() {
       <p style="font-size:12.5px;color:var(--muted);margin-bottom:8px">Masukkan Kode Gabung dari HP pasangan (Android APK atau iPhone PWA) agar bisa saling tukar paket <code>.gorichsync</code> lewat WhatsApp.</p>
       <label>Kode Gabung<input id="j-code" placeholder="GR-482910-4829" required></label>
       <label>HP ini milik<select id="j-role"><option value="0">${pname(0)}</option><option value="1" selected>${pname(1)}</option></select></label>
-      <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="j-clear" checked style="width:18px;height:18px"> Bersihkan data contoh lokal agar tidak dobel</label>
+      <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="j-clear" style="width:18px;height:18px"> Bersihkan data contoh lokal agar tidak dobel</label>
       <div class="warn-txt" id="j-warn"></div>
       <div class="row" style="margin-top:10px"><button type="button" onclick="dlg.close()" style="flex:1">Batal</button><button type="submit" class="on" style="flex:1">Gabung</button></div>
     </form>`;
   $('#jf').onsubmit = (e) => {
     e.preventDefault();
     const cleaned = $('#j-code').value.trim().toUpperCase().replaceAll(' ', '');
-    const m = cleaned.match(/^(GR-?[A-Z0-9]{4,10})[-:]([A-Z0-9]{4,8})$/);
+    const m = cleaned.match(/^(GR-?[A-Z0-9]{4,10})[-:]([A-Z0-9]{4,32})$/);
     if (!m) { $('#j-warn').textContent = 'Format tidak valid. Contoh: GR-482910-4829'; return; }
     let rid = m[1]; if (!rid.startsWith('GR-')) rid = 'GR-' + rid.slice(2);
     state.roomId = rid; state.roomPin = m[2];
     who = Number($('#j-role').value);
     if ($('#j-clear').checked) { state.rows = []; state.chatNotes = []; state.goals = []; state.fixedExpenses = []; state.profileUpdatedAt = 0; }
-    initSync(); save(); toast(`Terhubung ke ruang ${rid}!`);
+    save(); toast(`Terhubung ke ruang ${rid}!`);
   };
   dlg.showModal();
 }
@@ -1169,6 +1280,7 @@ const icons = [
 function markNotifsRead() { state.notifs.forEach(n => { if (n.to === who) n.read = true; }); save(); }
 
 function render(keepScroll = false) {
+  if(locked) return;
   const prevScroll = sec.scrollTop;
   const sts = safeToSpendInfo(), all = sts.all, mNow = sts.mNow, ymNow = today().slice(0, 7);
   const pend = getPendingSync(), pair = [0, 1];
@@ -1471,14 +1583,14 @@ function exportCSV() {
 }
 
 function resetDemo() {
-  askConfirm('Muat data contoh?', 'Riwayat saat ini akan diganti dengan data simulasi awal.', () => { state = defaultState(); initSync(); save(); toast('Data contoh dimuat'); });
+  askConfirm('Muat data contoh?', 'Riwayat saat ini akan diganti dengan data simulasi awal.', () => { state = defaultState(); save(); toast('Data contoh dimuat'); });
 }
 
 function clearRows() {
   askConfirm('Kosongkan semua transaksi?', 'Semua catatan transaksi di perangkat ini akan dihapus.', () => { state.rows = []; state.chatNotes = []; state.notifs = []; save(); toast('Semua transaksi dikosongkan'); }, true);
 }
 
-render();
+prepareGate();
 </script>
 </body>
 </html>
